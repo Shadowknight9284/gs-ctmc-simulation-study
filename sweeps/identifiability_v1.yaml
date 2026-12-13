@@ -1,0 +1,17 @@
+# Where does identifiability break? (docs/SIM_SUITE_PLAN.md, section 6)
+base:
+  n_components: 40
+  min_states: 3
+  max_states: 5
+  max_in: 6
+  max_out: 6
+  theta_low: 0.3
+  theta_high: 1.0
+  null_edge_frac: 0.3
+  hard_null_share: 0.5
+  base_seed: 2026
+grid:
+  family: [random_dag, layered, hub, chain, sibling]
+  T_max: [500, 2000, 8000]
+  activity: [low, high]
+reps: 3

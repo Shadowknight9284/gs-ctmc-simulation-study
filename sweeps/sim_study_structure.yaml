@@ -1,0 +1,22 @@
+# Simulation-study paper, main sweep: how graph structure, network size, log length and
+# parent activity decide whether coupling parameters can be identified and recovered.
+#   python -m ctmc_network.experiments.suite run sweeps/sim_study_structure.yaml \
+#       --out output/suite/sim_study_structure --workers 8
+# 5 families x 4 sizes x 3 log lengths x 3 activity levels x 5 reps = 900 runs.
+# Resumable: raise `reps` later and only the new runs execute.
+base:
+  min_states: 3
+  max_states: 5
+  max_in: 6
+  max_out: 6
+  theta_low: 0.3
+  theta_high: 1.0
+  null_edge_frac: 0.3
+  hard_null_share: 0.5
+  base_seed: 2026
+grid:
+  family: [random_dag, layered, hub, chain, sibling]
+  n_components: [25, 50, 100, 150]
+  T_max: [500, 2000, 8000]
+  activity: [low, medium, high]
+reps: 5

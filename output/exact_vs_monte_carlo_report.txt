@@ -1,0 +1,37 @@
+================================================================================
+               STUDY A: EXACT VS MONTE CARLO SIMULATOR VALIDATION
+================================================================================
+
+Simulation Horizon T:  10000.0 days
+Warm-up period:        500.0 days
+Replications (N):      50
+Master RNG Seed:       202
+
+--------------------------------------------------------------------------------
+Model: A1_2node
+--------------------------------------------------------------------------------
+Enriched Joint State Space Size: 32
+Exact System Availability:       0.864869
+MC System Availability Mean:     0.865088
+MC System Availability 95% CI:   [0.863741, 0.866435]
+System Availability Bias:        +0.000219
+Verification sum (CI Coverage):  PASSED
+
+Component-level availabilities:
+  - C1: Exact=0.909091, MC=0.909719 (95% CI: [0.908528, 0.910910]), Bias=+0.000628, Coverage=PASSED
+  - C2: Exact=0.950378, MC=0.949882 (95% CI: [0.948954, 0.950809]), Bias=-0.000497, Coverage=PASSED
+
+--------------------------------------------------------------------------------
+Model: A2_3node
+--------------------------------------------------------------------------------
+Enriched Joint State Space Size: 256
+Exact System Availability:       0.736364
+MC System Availability Mean:     0.736970
+MC System Availability 95% CI:   [0.734951, 0.738988]
+System Availability Bias:        +0.000606
+Verification sum (CI Coverage):  PASSED
+
+Component-level availabilities:
+  - C1: Exact=0.909091, MC=0.910282 (95% CI: [0.908929, 0.911636]), Bias=+0.001191, Coverage=PASSED
+  - C2: Exact=0.934124, MC=0.933580 (95% CI: [0.932187, 0.934973]), Bias=-0.000544, Coverage=PASSED
+  - C3: Exact=0.862421, MC=0.862992 (95% CI: [0.860999, 0.864984]), Bias=+0.000570, Coverage=PASSED

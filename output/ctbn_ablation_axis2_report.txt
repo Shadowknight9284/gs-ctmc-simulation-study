@@ -1,0 +1,15 @@
+STUDY D2: CTBN ABLATION, AXIS 2 REPORT
+======================================================================
+
+Replications (M): 120
+Horizon T: 20000.0 days
+Seed: 303
+
+True mild theta (tgt_at_event=0):   +0.50
+True severe theta (tgt_at_event=1): +3.00
+
+Collapsed (CTBN-equivalent) theta_hat: +2.5961 +/- 0.0129
+
+ tgt_at_event                                     regime  true_theta  enriched_theta_hat  enriched_se  enriched_error  collapsed_theta_hat  collapsed_se  collapsed_error
+            0            mild (C Working at P's failure)         0.5            0.459630     0.045277       -0.040370             2.596121      0.012881         2.096121
+            1 severe (C already Degraded at P's failure)         3.0            3.029582     0.021899        0.029582             2.596121      0.012881        -0.403879

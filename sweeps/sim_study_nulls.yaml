@@ -1,0 +1,20 @@
+# Simulation-study paper, second sweep: false positives on null (theta = 0) candidate
+# parents, as the share of nulls and the share of "hard" nulls (siblings/grandparents,
+# correlated with the true parents) vary.
+# 3 families x 3 null shares x 3 hard shares x 2 log lengths x 5 reps = 270 runs.
+base:
+  n_components: 50
+  min_states: 3
+  max_states: 5
+  max_in: 6
+  max_out: 6
+  activity: medium
+  theta_low: 0.3
+  theta_high: 1.0
+  base_seed: 2026
+grid:
+  family: [random_dag, layered, sibling]
+  null_edge_frac: [0.1, 0.3, 0.5]
+  hard_null_share: [0.0, 0.5, 1.0]
+  T_max: [1000, 8000]
+reps: 5

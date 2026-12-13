@@ -1,0 +1,24 @@
+# Quick demo (about a minute on a laptop): edit any value and rerun.
+#   python -m ctmc_network.experiments.suite run sweeps/demo.yaml --out output/suite/demo --workers 4
+# Then open output/suite/demo/report.html.
+#
+# Fields you can set in `base` or vary in `grid` (see src/ctmc_network/experiments/suite/config.py):
+#   family          random_dag | layered | hub | chain | sibling
+#   n_components    number of components
+#   min_states, max_states   states per component (a degradation ladder; top state = failed)
+#   max_in, max_out          degree limits
+#   activity        low | medium | high   (how much time parents spend in trigger states)
+#   theta_low, theta_high    true couplings drawn uniformly from this range
+#   null_edge_frac  share of candidate parents that are null (true theta = 0)
+#   hard_null_share share of nulls that are siblings/grandparents of the child
+#   pathway_delta   theta difference between sudden and gradual parent failure (0 = none)
+#   T_max           length of the simulated log (days)
+# `reps` repeats every grid point with independent seeds.
+base:
+  n_components: 30
+  activity: high
+  base_seed: 1
+grid:
+  family: [random_dag, layered, sibling]
+  T_max: [1000, 5000]
+reps: 2

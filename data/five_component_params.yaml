@@ -1,0 +1,60 @@
+# Ground truth parameters for the five-component example
+# NOTE: Illustrative values, NOT realistic power grid parameters
+# See IEEE Std 493-2007 (Gold Book) for realistic values
+
+components:
+  G1:
+    type: generator
+    failure_rate_per_day: 0.050    # MTTF = 20 days (illustrative aging asset)
+    repair_rate_per_day: 0.500     # MTTR = 2 days
+    trigger_states: [1]
+    state_labels: [working, failed]
+
+  T1:
+    type: transformer
+    failure_rate_per_day: 0.020
+    repair_rate_per_day: 0.300
+    trigger_states: [1]
+    state_labels: [working, failed]
+
+  S1:
+    type: substation
+    failure_rate_per_day: 0.010
+    repair_rate_per_day: 0.200
+    trigger_states: [1]
+    state_labels: [working, failed]
+
+  L1:
+    type: distribution_line
+    failure_rate_per_day: 0.030
+    repair_rate_per_day: 0.600
+    trigger_states: [1]
+    state_labels: [working, failed]
+
+  L2:
+    type: distribution_line
+    failure_rate_per_day: 0.025
+    repair_rate_per_day: 0.400
+    trigger_states: [1]
+    state_labels: [working, failed]
+
+dependencies:
+  - source: G1
+    target: T1
+    theta_01: 0.40    # G1 failure increases T1 failure rate by exp(0.40)-1 = 49%
+    theta_10: -0.20   # G1 failure reduces T1 repair rate by 1-exp(-0.20) = 18%
+
+  - source: T1
+    target: S1
+    theta_01: 0.60
+    theta_10: -0.15
+
+  - source: T1
+    target: L1
+    theta_01: 0.35
+    theta_10: -0.10
+
+  - source: S1
+    target: L2
+    theta_01: 0.50
+    theta_10: -0.20

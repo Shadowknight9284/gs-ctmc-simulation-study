@@ -1,0 +1,15 @@
+STUDY D: CTBN ABLATION REPORT
+======================================================================
+
+Replications (M): 60
+Horizon T: 20000.0 days
+Seed: 303
+
+True catastrophic theta (src_prev=0): +2.50
+True gradual theta (src_prev=1):      +0.30
+
+Collapsed (CTBN-equivalent) theta_hat: +1.8339 +/- 0.0082
+
+ src_prev                        pathway  true_theta  enriched_theta_hat  enriched_se  enriched_error  collapsed_theta_hat  collapsed_se  collapsed_error
+        0 catastrophic (Healthy->Failed)         2.5            2.516195     0.012715        0.016195             1.833899      0.008211        -0.666101
+        1     gradual (Degraded->Failed)         0.3            0.273117     0.022894       -0.026883             1.833899      0.008211         1.533899

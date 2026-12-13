@@ -1,0 +1,521 @@
+%% ============================================================
+%% simulation_study.tex -- GS-CTMC: model, exact simulation, and a simulation study
+%% Build:  cd paper && latexmk -pdf simulation_study.tex
+%% Every number in Sections 7-8 is produced by a script listed in Appendix A.
+%% ============================================================
+\documentclass[11pt,letterpaper]{article}
+
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{mathtools}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{multirow}
+\usepackage{hyperref}
+\usepackage{xcolor}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{setspace}
+\usepackage{natbib}
+\usepackage{enumitem}
+\usepackage{float}
+\usepackage{url}
+\graphicspath{{figures/}{figures/simstudy/}}
+
+\hypersetup{colorlinks=true, linkcolor=blue!70!black, citecolor=blue!70!black, urlcolor=blue!70!black}
+
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\newtheorem{lemma}[theorem]{Lemma}
+\theoremstyle{definition}
+\newtheorem{definition}[theorem]{Definition}
+\theoremstyle{remark}
+\newtheorem*{remark}{Remark}
+
+\newcommand{\calS}{\mathcal{S}}
+\newcommand{\RR}{\mathbb{R}}
+\algrenewcommand\algorithmicindent{1.2em}
+\setlength{\parskip}{4pt}
+\onehalfspacing
+
+\begin{document}
+
+\begin{titlepage}
+\centering
+\vspace*{1.5cm}
+{\LARGE\bfseries Graph-Structured Continuous-Time Markov Chains\\[0.4em]
+with Event-Triggered Memory:\\[0.4em]
+Exact Simulation and a Simulation Study of\\[0.2em] When Coupling Can Be Recovered\par}
+\vspace{1.2cm}
+{\large Pranav Tikkawar\par}
+\vspace{0.3cm}
+{\normalsize Department of Statistics, Rutgers University, New Brunswick, NJ, USA\par}
+\vspace{0.3cm}
+\vspace{1.2cm}
+
+\begin{abstract}
+\noindent
+Cascading failures in engineered networks arise when one component's degradation accelerates the failure of others. We study a graph-structured continuous-time Markov chain (GS-CTMC) in which each component is a finite-state Markov chain and a directed edge multiplies a child's transition rate by $e^{\theta}$ when the parent is in a trigger context. The context may depend on the parent's previous state and on the child's state when the parent last changed, and we prove that the joint process on this enriched state space is a time-homogeneous continuous-time Markov chain. We give an exact Gillespie simulator that never constructs the joint state space, and we check it against the exact stationary solution of the joint generator for networks of two, three and five components. For estimation, the exact path likelihood factorizes over (component, transition) pairs into Poisson log-linear likelihoods, so per-transition fitting is joint maximum likelihood; we state the identifiability condition and an exact test for existence of the MLE. The main contribution is a simulation study over five graph families, four network sizes, three log lengths and three levels of parent activity (900 networks, 666{,}441 estimated coupling parameters). Whether a coupling can be identified at all is governed mainly by log length and parent activity, not by graph family or network size: with high activity the share of identified couplings rises from 10--27\% for 500-day logs to 91--94\% for 8{,}000-day logs. Identified estimates have Wald coverage close to nominal when the MLE exists, but most carry little information, and Wald tests on null candidate parents reject at 11--35\% instead of 5\% unless logs are long and parents are active. A 150-component network simulates and fits in under 20 seconds, and an ablation shows that ignoring the enriched state gives confidently wrong estimates when the data are generated with event-triggered coupling.
+\end{abstract}
+
+\vspace{0.6cm}
+\noindent\textbf{Keywords:} continuous-time Markov chain, cascading failure, Gillespie simulation, identifiability, Poisson regression, simulation study
+\end{titlepage}
+
+\tableofcontents
+\newpage
+
+%% =============================================================
+\section{Introduction}
+\label{sec:intro}
+
+In power grids, cloud platforms and process plants, the failure of one component changes the stress on others: an outaged line shifts flow onto its neighbours, a failed replica slows dependent services, a tripped compressor raises load elsewhere. A continuous-time Markov chain (CTMC) is the standard model for a single repairable component \citep{Norris1997,Aven1999}, but the joint chain for $n$ components with $s$ states has $s^n$ states, and any memory of how components reached their states enlarges it further. Building or solving that joint generator is impossible beyond a handful of components.
+
+This paper studies a model that keeps each component a small CTMC and couples them through a directed graph: when a parent enters a trigger context, the child's rates are multiplied by $e^\theta$. The contribution is in three parts.
+\begin{enumerate}[label=\arabic*., leftmargin=*]
+\item \textbf{Model.} The coupling can depend not only on a parent's current state but on the transition that put it there and on the child's state at that moment. We show that tracking this memory keeps the joint process an exact, time-homogeneous CTMC (Section~\ref{sec:model}).
+\item \textbf{Exact simulation.} A Gillespie direct method samples exact paths of the joint process at the cost of the component-level rates only, with an incremental rate cache and an exact treatment of time-varying baseline rates (Section~\ref{sec:sim}). We verify it against the exact joint solution where that solution can still be computed (Section~\ref{sec:res_exact}).
+\item \textbf{A simulation study of recoverability.} Before the model is fit to real event logs, one must know when its coupling parameters can be recovered at all. We define a reusable, configuration-driven simulation suite and use it to map identifiability, accuracy, interval coverage and false-positive rates across graph structure, network size, log length and parent activity (Sections~\ref{sec:design}--\ref{sec:results}).
+\end{enumerate}
+Estimation theory is summarized in Section~\ref{sec:estimation} only as far as the simulation study needs it; real-data applications are left to companion papers.
+
+%% =============================================================
+\section{Related work}
+\label{sec:related}
+
+\paragraph{Multi-state reliability models.} CTMC models of multi-state components go back to \citet{Barlow1975}; \citet{Lisnianski2003} treat multi-state systems in depth. These models assume independence between components.
+
+\paragraph{Continuous-time Bayesian networks.} The closest framework is the continuous-time Bayesian network (CTBN) of \citet{Nodelman2002}: a directed graph of finite-state Markov processes in which each node's intensities are given by a conditional intensity matrix (CIM) indexed by the \emph{current} values of its parents. When the coupling in the present model depends only on the parent's current state, the model is a CTBN whose CIMs are log-linear in the parent indicators, $\tilde Q_{ul}(\mathbf a)=Q_{ul}\exp(\boldsymbol\theta^\top\mathbf a)$. The general model differs in letting the coupling depend on the parent's \emph{previous} state and on the child's state when the parent last changed; a standard CIM cannot express this without enlarging the state space, which is exactly what Proposition~\ref{prop:joint_ctmc} does. CTBN structure and parameter learning is studied by \citet{Nodelman2003}; \citet{Bregoli2023} apply CTBNs to alarm cascades.
+
+\paragraph{Fault trees, Bayesian networks and cascade models.} Fault trees \citep{Vesely1981}, dynamic fault trees \citep{Dugan1992} and Bayesian networks \citep{Bobbio2001} compute failure probabilities from logical or probabilistic structure but do not simulate continuous-time trajectories with rate-level coupling. Cascade models for power grids \citep{Dobson2007,RahnamayNaeini2016} work at the level of aggregate cascade size rather than component-level generators.
+
+\paragraph{Proportional hazards.} The multiplicative rate $Q_{ul}e^{\theta}$ is the continuous-time analogue of the Cox model \citep{Cox1972}; here the ``covariates'' are the states of other components and are simulated jointly rather than observed externally.
+
+\paragraph{Simulation studies.} We follow the structure recommended by \citet{Morris2019}: aims, data-generating mechanisms, estimands, methods and performance measures, with Monte Carlo standard errors reported for every performance measure.
+
+%% =============================================================
+\section{Model}
+\label{sec:model}
+
+\subsection{Components and enriched state}
+Let $[n]=\{1,\dots,n\}$ index components. Component $C_j$ has physical states $\calS_j=\{0,\dots,s_j-1\}$, with $0$ fully working and $s_j-1$ failed, and a baseline generator $Q^{(j)}\in\RR^{s_j\times s_j}$:
+\begin{equation}
+Q^{(j)}_{kl}\ge 0\ (k\ne l),\qquad Q^{(j)}_{kk}=-\sum_{l\ne k}Q^{(j)}_{kl}.
+\label{eq:generator}
+\end{equation}
+Dependencies form a directed graph $G=(V,E)$ without self-loops; $\mathrm{pa}(j)=\{i:(i,j)\in E\}$.
+
+To let a parent's influence depend on \emph{how} it reached its state, each component carries an enriched state
+\begin{equation}
+Y_j(t)=\bigl(s_j^{\mathrm{prev}}(t),\ s_j^{\mathrm{curr}}(t),\ (s_{j|i}^{\mathrm{ev}}(t))_{i\in\mathrm{pa}(j)}\bigr),
+\label{eq:enriched}
+\end{equation}
+where $s_j^{\mathrm{curr}}$ is the current physical state, $s_j^{\mathrm{prev}}$ the physical state before the most recent transition, and $s_{j|i}^{\mathrm{ev}}\in\calS_j$ the state $C_j$ was in when parent $C_i$ last transitioned. The joint enriched state is $\mathbf Y(t)=(Y_1(t),\dots,Y_n(t))$.
+
+\subsection{Coupling and effective rates}
+Each edge $(i,j)$ carries a tensor $\Theta_{ij}\in\RR^{s_i\times s_i\times s_j\times s_j\times s_j}$; entry $\Theta_{ij}[p,q,k,u,l]$ is the log rate ratio applied to the child's transition $u\to l$ when the parent's last transition was $p\to q$ and the child was in state $k$ at that moment. Entries with $u=l$ are zero. The effective rate is
+\begin{equation}
+\tilde Q^{(j)}_{ul}(\mathbf Y)=Q^{(j)}_{ul}\exp\Bigl(\sum_{i\in\mathrm{pa}(j)}\Theta_{ij}\bigl[s_i^{\mathrm{prev}},s_i^{\mathrm{curr}},s_{j|i}^{\mathrm{ev}},u,l\bigr]\Bigr),\quad u\ne l,
+\label{eq:rate}
+\end{equation}
+with diagonal entries set by row-sum zero. The coupling is always multiplicative, so effective rates are non-negative for any real $\Theta$.
+
+\paragraph{Special cases.} If $\Theta_{ij}[p,q,k,u,l]=\theta_{ij}^{ul}\,\mathbf 1[q\in\mathcal T_i]$ for a set of trigger states $\mathcal T_i$, the coupling depends only on the parent's current state (\emph{current-state coupling}) and the memory coordinates can be dropped; the model is then a CTBN with log-linear CIMs. Dependence on $p$ (\emph{pathway} coupling: e.g.\ sudden vs.\ gradual parent failure) or on $k$ (the child's state at the parent's event) is what the enrichment adds.
+
+\subsection{The joint process is a CTMC}
+
+\begin{proposition}[Joint enriched Markov property]
+\label{prop:joint_ctmc}
+$\mathbf Y(t)$ is a time-homogeneous CTMC on the finite set $\calS^{\mathrm{enr}}=\prod_j\calS_j^{\mathrm{enr}}$.
+\end{proposition}
+\begin{proof}
+\emph{Generator.} For $\mathbf y\ne\mathbf y'$ set $\tilde Q_{\mathbf y\mathbf y'}=\tilde Q^{(j)}_{ul}(\mathbf y)$ if $\mathbf y'$ is obtained from $\mathbf y$ by a single physical transition $u\to l$ of one component $j$ together with its deterministic bookkeeping: $s_j^{\mathrm{prev}}\leftarrow u$, $s_j^{\mathrm{curr}}\leftarrow l$, and $s_{c|j}^{\mathrm{ev}}\leftarrow s_c^{\mathrm{curr}}$ for every child $c$ of $j$. All other off-diagonal entries are zero, and $\tilde Q_{\mathbf y\mathbf y}=-\sum_{\mathbf y'\ne\mathbf y}\tilde Q_{\mathbf y\mathbf y'}$.
+\emph{Validity.} Off-diagonal entries are $Q^{(j)}_{ul}e^{(\cdot)}\ge0$ and rows sum to zero, so $\tilde Q$ is a generator.
+\emph{Non-explosion.} The state space is finite and every entry is finite, so the total exit rate is bounded; a CTMC with bounded rates on a finite space is non-explosive \citep[Thm.~2.7.1]{Norris1997}.
+\emph{Markov property.} Each entry depends on the current enriched state only, so $\tilde Q$ defines a time-homogeneous CTMC on $\calS^{\mathrm{enr}}$ \citep[Thm.~2.1.1]{Norris1997}, and the process described in words above (one component moves at a time, memories update at that instant) is exactly this chain.
+\end{proof}
+
+The enriched representation is sufficient for the Markov property; we do not claim it is minimal. The joint generator is never built in practice: Section~\ref{sec:sim} samples from it directly.
+
+\paragraph{Basic properties.} For every $\mathbf Y$: (i) $\tilde Q^{(j)}(\mathbf Y)$ is a valid generator; (ii) if all $\Theta=0$ then $\tilde Q^{(j)}=Q^{(j)}$; (iii) a state absorbing under $Q^{(j)}$ stays absorbing under $\tilde Q^{(j)}$; (iv) $\tilde Q^{(j)}_{ul}$ is strictly increasing in the active tensor entry and constant in inactive ones. Each follows directly from~\eqref{eq:rate}.
+
+\subsection{Time-varying baseline rates}
+\label{sec:nonhomogeneous}
+Let each $Q^{(i)}(t)$ be piecewise constant with change points $\tau_i^{(1)}<\tau_i^{(2)}<\dots$, and let $\mathcal T$ be the union of all change points.
+
+\begin{proposition}
+\label{prop:nonhom}
+Under piecewise-constant $Q^{(i)}(t)$, $\mathbf Y(t)$ is a time-inhomogeneous Markov process that is time-homogeneous between consecutive points of $\mathcal T\cup\{\text{transition times}\}$. Exact paths are obtained by restarting the exponential clock at every point of $\mathcal T$ under the newly active rates.
+\end{proposition}
+\begin{proof}
+Between consecutive such points all rates are constant, so Proposition~\ref{prop:joint_ctmc} applies on each interval. At a change point $\tau$ with no transition, the residual time to the next event under the old total rate $\Lambda$ is $\mathrm{Exp}(\Lambda)$ by memorylessness, and rescaling it by $\Lambda/\Lambda'$ gives an $\mathrm{Exp}(\Lambda')$ variable: $P(r\Lambda/\Lambda'>t)=e^{-\Lambda'\,t}$. A fresh $\mathrm{Exp}(\Lambda')$ draw at $\tau$ has the same distribution, and every later step depends only on the rates from $\tau$ on, so the two constructions give the same path distribution. Chaining over the finitely many points in $[0,T]$ completes the proof.
+\end{proof}
+
+%% =============================================================
+\section{Exact simulation}
+\label{sec:sim}
+
+\begin{algorithm}[H]
+\caption{Enriched Gillespie direct method}
+\label{alg:gillespie}
+\begin{algorithmic}[1]
+\Require model $(G,\{Q^{(j)}\},\{\Theta_{ij}\})$, initial states, horizon $T$
+\State $t\gets0$; set $s_j^{\mathrm{curr}}$ to the initial state, $s_j^{\mathrm{prev}}\gets\varnothing$, $s_{j|i}^{\mathrm{ev}}\gets s_j^{\mathrm{curr}}$
+\State compute the log-rates $\log\tilde Q^{(j)}_{ul}(\mathbf y)$ of every component's available transitions (cached per component)
+\While{$t<T$}
+\State $\log\Lambda\gets\mathrm{logsumexp}$ of all cached log-rates; \textbf{if} $\Lambda=0$ \textbf{break}
+\State $t^\star\gets t+\tau$, $\tau\sim\mathrm{Exp}(\Lambda)$
+\If{a change point $\tau_c\in\mathcal T$ lies in $(t,t^\star]$}
+\State $t\gets\tau_c$; refresh the cache of the components whose $Q$ changes; \textbf{continue} \Comment{Prop.~\ref{prop:nonhom}}
+\EndIf
+\State \textbf{if} $t^\star>T$ \textbf{break}; $t\gets t^\star$
+\State choose $(j^\star,u^\star,l^\star)$ by the Gumbel-max trick on the log-rates
+\State $s_{j^\star}^{\mathrm{prev}}\gets u^\star$, $s_{j^\star}^{\mathrm{curr}}\gets l^\star$; for each child $c$: $s_{c|j^\star}^{\mathrm{ev}}\gets s_c^{\mathrm{curr}}$
+\State refresh the cache of $j^\star$ and its children only; record the event
+\EndWhile
+\end{algorithmic}
+\end{algorithm}
+
+\paragraph{Correctness.} Between events all rates are constant and the next event is the minimum of independent exponential clocks, so the holding time is $\mathrm{Exp}(\Lambda)$ and the firing transition is chosen with probability proportional to its rate \citep{Gillespie1977}; the Gumbel-max trick samples that categorical distribution exactly while working with log-rates, which avoids overflow for large $\Theta$. Regime changes are handled by Proposition~\ref{prop:nonhom}.
+
+\paragraph{Incremental rate cache.} By~\eqref{eq:rate}, a component's rates depend only on its own state and on the enriched context of its direct parents. After component $j^\star$ fires, only the rates of $j^\star$ and its children can change, so only those cache entries are recomputed. The flat rate table is rebuilt from the cache in a fixed order, which makes the incremental simulator produce bit-for-bit the same event stream as recomputing every rate at every event; this is checked by a unit test against an independent full-recomputation implementation. Per-event cost is proportional to the number of transitions of the fired component and its children, plus a pass over the cached table.
+
+%% =============================================================
+\section{Estimation}
+\label{sec:estimation}
+
+We summarize the estimation results used in the simulation study; proofs of standard facts are brief.
+
+\subsection{The path likelihood factorizes}
+Suppose a path of $\mathbf Y$ is observed on $[0,T]$ from a fixed initial state. For a child $j$ and transition $u\to l$, write the coupling in the scalar current-state form $\Theta_j^{ul}(\mathbf Y)=\sum_{i\in\mathrm{pa}(j)}\theta_{ij}^{ul}a_i(t)$ with activations $a_i(t)\in\{0,1\}$. Let $T_j^{ul}(\mathbf a)$ be the total time with $s_j^{\mathrm{curr}}=u$ and activation vector $\mathbf a$, and $n_j^{ul}(\mathbf a)$ the number of $u\to l$ transitions of $j$ made under $\mathbf a$.
+
+\begin{proposition}[Factorization]
+\label{prop:factor}
+The likelihood of the path is
+\[
+L=\prod_{j}\prod_{u\ne l}\ \prod_{\mathbf a}\Bigl(Q^{(j)}_{ul}e^{\boldsymbol\theta_j^{ul\top}\mathbf a}\Bigr)^{n_j^{ul}(\mathbf a)}\exp\Bigl(-Q^{(j)}_{ul}e^{\boldsymbol\theta_j^{ul\top}\mathbf a}\,T_j^{ul}(\mathbf a)\Bigr),
+\]
+a product of Poisson log-linear likelihoods with exposures $T_j^{ul}(\mathbf a)$, one per (component, transition). If the parameters $(Q^{(j)}_{ul},\boldsymbol\theta_j^{ul})$ are not shared across (component, transition) pairs, the joint MLE equals the collection of per-pair MLEs.
+\end{proposition}
+\begin{proof}
+For a CTMC path with jumps at $t_1<\dots<t_m$, $L=\prod_k\lambda_{\text{fired}}(t_k^-)\,\exp(-\int_0^T\Lambda(\mathbf Y(t))\,dt)$ with $\Lambda=\sum_j\sum_{u\ne l}\mathbf 1[s_j^{\mathrm{curr}}=u]\,\tilde Q^{(j)}_{ul}$. Both the product over jumps and the integral split into terms indexed by $(j,u,l)$; the rates are piecewise constant in $\mathbf a$, so each term's integral is $\sum_{\mathbf a}Q^{(j)}_{ul}e^{\boldsymbol\theta^\top\mathbf a}T_j^{ul}(\mathbf a)$. Each factor involves only $(Q^{(j)}_{ul},\boldsymbol\theta_j^{ul})$, so maximizing the product is maximizing each factor.
+\end{proof}
+
+No assumption that the parents are exogenous is needed: the parents' own transitions contribute separate factors with separate parameters. In particular, fitting each child transition on its own is not biased by feedback between components, as long as parameters are not tied across transitions.\footnote{An earlier draft of this work reported a bias of the per-transition estimator under bidirectional coupling. A re-analysis found no bias beyond Monte Carlo error, consistent with Proposition~\ref{prop:factor}.}
+
+\subsection{Identifiability and existence of the MLE}
+Fix $(j,u,l)$ and let $\mathcal A_{\mathrm{obs}}=\{\mathbf a:T(\mathbf a)>0\}$ be the observed activation configurations. Let $X$ be the matrix with rows $(1,\mathbf a^\top)$, $\mathbf a\in\mathcal A_{\mathrm{obs}}$, and $\boldsymbol\beta=(\log Q_{ul},\boldsymbol\theta^\top)^\top$.
+
+\begin{proposition}[Identifiability]
+\label{prop:ident}
+The log-likelihood is strictly concave in $\boldsymbol\beta$, and $\boldsymbol\beta$ is identified, if and only if $X$ has full column rank.
+\end{proposition}
+\begin{proof}
+The Fisher information is $X^\top\mathrm{diag}(\boldsymbol\mu)X$ with $\mu(\mathbf a)=e^{\mathbf x_{\mathbf a}^\top\boldsymbol\beta}T(\mathbf a)>0$ on observed rows, which is positive definite exactly when $X$ has full column rank. If $Xv=0$ for some $v\ne0$, the linear predictor on every observed row, and hence the likelihood, is unchanged along $\boldsymbol\beta+cv$.
+\end{proof}
+Not every configuration needs to be observed; in particular the all-inactive configuration is not special. What matters is that the observed configurations, together with the intercept, span the parameter space.
+
+Full rank does not guarantee that the maximum is attained: with zero counts the likelihood can increase forever along some direction. The MLE fails to exist if and only if there is $v\ne0$ with $\mathbf x_{\mathbf a}^\top v=0$ for every row with $n(\mathbf a)>0$ and $\mathbf x_{\mathbf a}^\top v\le0$ for every row with $n(\mathbf a)=0$, with strict inequality somewhere \citep{SantosSilva2010}. We test this with a linear program,
+\[
+\min_v\ \sum_{\mathbf a:n(\mathbf a)=0}\mathbf x_{\mathbf a}^\top v\quad\text{s.t.}\quad \mathbf x_{\mathbf a}^\top v=0\ \ (n(\mathbf a)>0),\qquad -1\le\mathbf x_{\mathbf a}^\top v\le0\ \ (n(\mathbf a)=0),
+\]
+whose optimum is negative exactly when such a direction exists \citep{Correia2019}. A single configuration with zero events does \emph{not} by itself imply non-existence.
+
+\subsection{Estimators used in the study}
+For each (child, degradation step) we (i) check the rank of $X$; if deficient the parameters are reported as \emph{unidentified}; (ii) run the existence test; if the MLE exists we fit the Poisson GLM by IRLS and use Wald standard errors; (iii) otherwise we use Firth's penalized likelihood \citep{Firth1993,Heinze2002,KosmidisFirth2011}, which is always finite, with Wald standard errors from the Fisher information evaluated at the penalized estimate. Tests of $\theta=0$ use $|z|=|\hat\theta/\mathrm{se}|>1.96$.
+
+%% =============================================================
+\section{Simulation study design}
+\label{sec:design}
+
+\subsection{Aims}
+(A1) Verify that the simulator samples the correct process. (A2) Measure cost as networks grow. (A3) Map when coupling parameters are identifiable, and how accurately they are estimated, as a function of graph structure, network size, log length and parent activity. (A4) Measure how often a test declares a coupling where none exists. (A5) Show what is lost by ignoring the enriched state when the data have event-triggered coupling.
+
+\subsection{Data-generating mechanisms}
+\paragraph{Components.} Each component is a degradation ladder with $K\sim\mathrm{Unif}\{3,4,5\}$ states: $k\to k+1$ at rate $\mathrm{U}(0.01,0.05)$ per day; partial repair $k\to0$ from intermediate states; full repair $K-1\to0$ from the failed state. The trigger state is ``failed''. Parent \emph{activity} (how much time parents spend failed) is set by the repair rates:
+
+\begin{table}[H]
+\centering
+\caption{Repair rates (per day) defining parent activity.}
+\label{tab:activity}
+\begin{tabular}{@{}lcc@{}}
+\toprule
+activity & full repair (failed $\to$ 0) & partial repair ($k\to0$) \\
+\midrule
+low & U(0.3, 1.0) & U(0.05, 0.2) \\
+medium & U(0.1, 0.4) & U(0.02, 0.1) \\
+high & U(0.05, 0.2) & U(0.01, 0.05) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Graphs.} Five acyclic families with in- and out-degree at most 6, chosen to range from easy to hard designs:
+\begin{itemize}[leftmargin=*,noitemsep]
+\item \texttt{random\_dag}: parents drawn uniformly from earlier nodes (parents rarely co-active);
+\item \texttt{chain}: parallel chains with occasional cross-links;
+\item \texttt{hub}: a few hubs feed most nodes (correlated children);
+\item \texttt{layered}: parents from the previous layer (co-activation through shared upstream layers);
+\item \texttt{sibling}: a node's parents share a grandparent, so they tend to fail together (near-collinear activations).
+\end{itemize}
+
+\paragraph{Coupling.} Current-state coupling: while a parent is failed, every degradation step of the child is multiplied by $e^\theta$, with $\theta\sim\mathrm U(0.3,1.0)$ independently per edge.
+
+\paragraph{Null candidates.} For each child we add candidate parents with true $\theta=0$, making a share $f$ of all candidates null. Half are \emph{random} components; half are \emph{hard}: siblings or grandparents of the child, whose failures are correlated with the true parents'.
+
+\paragraph{Sweeps.} Each configuration is a line in a YAML file (Appendix~\ref{app:yaml}).
+\begin{itemize}[leftmargin=*,noitemsep]
+\item \emph{Structure sweep} (\texttt{sweeps/sim\_study\_structure.yaml}): 5 families $\times$ $n\in\{25,50,100,150\}$ $\times$ $T\in\{500,2000,8000\}$ days $\times$ 3 activity levels $\times$ 5 replications $=900$ networks; null share $f=0.3$.
+\item \emph{Null sweep} (\texttt{sweeps/sim\_study\_nulls.yaml}): families \texttt{random\_dag}, \texttt{layered}, \texttt{sibling}; $n=50$; medium activity; $f\in\{0.1,0.3,0.5\}$; hard share $\in\{0,0.5,1\}$; $T\in\{1000,8000\}$; 5 replications $=270$ networks.
+\end{itemize}
+Each run's seed is derived from its configuration, so any run can be reproduced from its identifier.
+
+\subsection{Estimands, methods and performance measures}
+The estimand is each edge's $\theta$ (and $\theta=0$ for null candidates), estimated jointly for all candidates of a (child, step) as in Section~\ref{sec:estimation}. For each parameter we record whether it is identified, whether the MLE exists, the estimate, its standard error, and the number of child events that occurred while that candidate was active. Performance measures \citep{Morris2019}: share identified; bias and RMSE; coverage of the Wald 95\% interval; power ($|z|>1.96$ on true edges); false-positive rate (FPR, $|z|>1.96$ on null candidates). Parameters are pooled within a design cell; Monte Carlo standard errors are computed across replications.
+
+Firth estimates are computed by Fisher scoring on Firth's modified score with step-halving, and a fit is flagged if it has not converged after 200 iterations, is not finite, or has a standard error above $10^3$. Flagged fits are excluded from accuracy and detection measures and counted: 157 of 150{,}337 Firth fits (103 of them on true edges). All 157 stopped at the iteration limit with finite estimates and standard errors below 2.
+
+%% =============================================================
+\section{Results}
+\label{sec:results}
+
+\subsection{The simulator samples the correct process}
+\label{sec:res_exact}
+
+For small networks the enriched joint generator can be built and its stationary distribution solved exactly, which gives a ground truth for the simulator. Table~\ref{tab:exact_small} compares stationary system availability (all components working) for a two-node and a three-node chain (50 replications of 10{,}000 days after a 500-day warm-up); Table~\ref{tab:five} does the same for the five-component example of Section~\ref{sec:res_five}, whose enriched joint space has 16{,}384 states. Every Monte Carlo interval covers the exact value. The incremental rate cache is additionally checked to reproduce, bit for bit, the event stream of a full-recomputation simulator (Section~\ref{sec:sim}).
+
+\begin{table}[H]
+\centering
+\caption{Exact vs.\ simulated stationary system availability, small chains.}
+\label{tab:exact_small}
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+model & enriched states & exact & Monte Carlo & 95\% CI \\
+\midrule
+2 nodes, $C_1\to C_2$ & 32 & 0.86487 & 0.86509 & [0.86374, 0.86644] \\
+3 nodes, $C_1\to C_2\to C_3$ & 256 & 0.73636 & 0.73697 & [0.73495, 0.73899] \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{A five-component example}
+\label{sec:res_five}
+A stylized substation has five binary components: generator G1, transformer T1, bus S1 and feeders L1, L2, with couplings G1$\to$T1 ($\theta=0.40$), T1$\to$S1 (0.60), G1$\to$L1 (0.35) and S1$\to$L2 (0.50), applied to the child's failure rate while the parent is failed (Figure~\ref{fig:five}). Failure rates are 0.100, 0.064, 0.050, 0.050, 0.062 per day and all repair rates are 1 per day. Table~\ref{tab:five} gives the exact stationary availabilities with and without coupling and the Monte Carlo estimates ($N=10{,}000$ replications of 1{,}000 days, 50-day warm-up).
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.7\columnwidth]{fig1_network}
+\caption{Five-component example: dependency graph and coupling weights.}
+\label{fig:five}
+\end{figure}
+
+\begin{table}[H]
+\centering
+\caption{Five-component example: exact stationary availability (16{,}384-state enriched generator) and Monte Carlo estimates. ``System'' is the probability that all five components are working.}
+\label{tab:five}
+\begin{tabular}{@{}lrrrrc@{}}
+\toprule
+component & exact, independent & exact, coupled & Monte Carlo, coupled & 95\% CI & covers \\
+\midrule
+G1 & 0.90909 & 0.90909 & 0.90919 & [0.90894, 0.90943] & yes \\
+T1 & 0.93985 & 0.93736 & 0.93720 & [0.93699, 0.93741] & yes \\
+S1 & 0.95238 & 0.95009 & 0.95001 & [0.94982, 0.95020] & yes \\
+L1 & 0.95238 & 0.95067 & 0.95078 & [0.95059, 0.95097] & yes \\
+L2 & 0.94162 & 0.93987 & 0.93988 & [0.93967, 0.94009] & yes \\
+\midrule
+System & 0.72973 & 0.72654 & 0.72652 & [0.72614, 0.72691] & yes \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Coupling lowers system availability by 0.0032 (exact). The effect is small because each parent is failed only 5--9\% of the time; it is largest for T1, whose parent G1 has the highest failure rate.
+
+\subsection{Cost and scaling}
+\label{sec:res_scaling}
+
+\paragraph{150 components.} We simulated one 150-component random acyclic network (462 edges, in-degree 0--6, 3--5 states per component) for 10{,}000 days and fitted all 1{,}433 coupling parameters, with the trigger set to ``degraded or failed'' so that parents are active a realistic share of the time (median 27\%). The run produced 120{,}728 events, simulated in 5.7\,s and was fitted in 10.1\,s (peak memory 3.5\,GB, dominated by storing a full state snapshot per event). All designs were full rank; the MLE existed for 1{,}367 parameters and Firth was used for 66. Over all 1{,}433 parameters the bias was $-0.003$, the RMSE 0.19 and Wald coverage 95.0\%; accuracy improved steadily with information (RMSE 0.44 with 1--9 informative events, 0.13 with 100 or more; Figure~\ref{fig:large}). With failed-only triggers and fast repairs (median parent activity 0.12\%) the same network gave only 33\% full-rank designs and, among those, RMSE 1.48 and coverage 87.8\%: the cost of the simulator is not the bottleneck, information is.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.45\textwidth]{large_network_true_vs_est}\\[4pt]
+\includegraphics[width=0.95\textwidth]{large_network_error_vs_information}
+\caption{150-component network, realistic activity. Top: estimated vs.\ true $\theta$ with 95\% intervals. Bottom: absolute error by informative events, and RMSE by number of parents. (Figures from the original run of this study; the re-run with the current estimator gives the numbers quoted in the text.)}
+\label{fig:large}
+\end{figure}
+
+\paragraph{Across the structure sweep.} The 900 runs simulated 12.6 million events and fitted 666{,}441 candidate parameters in 23 CPU-minutes in total. Median simulation time per event grew from 22\,$\mu$s at $n=25$ to 49\,$\mu$s at $n=150$, and a 150-component network over 8{,}000 days (about 59{,}000 events) took a median 2.8\,s to simulate and 1.6\,s to fit (Figure~\ref{fig:runtime}).
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.85\linewidth]{runtime}
+\caption{Events simulated and simulation time per event, by network size and log length (structure sweep).}
+\label{fig:runtime}
+\end{figure}
+
+\subsection{When are couplings identifiable?}
+\label{sec:res_ident}
+
+Table~\ref{tab:simstudy_identified} and Figure~\ref{fig:ident} give the share of true couplings whose design has full rank. Log length and parent activity dominate: with low activity, at most 38\% of couplings are identified even with 8{,}000-day logs; with high activity the share rises from 10--27\% at 500 days to 91--94\% at 8{,}000 days. Graph family matters less. Chains are the easiest at every setting (parents are few and rarely co-active), and layered and random acyclic graphs the hardest, but the spread between families at a fixed activity and log length is at most about 20 percentage points. Network size has almost no effect: pooled over all settings, 32--34\% of couplings are identified at every size from 25 to 150, and at high activity with 8{,}000-day logs 92--93\% (Figure~\ref{fig:size}). Identifiability is a local property of each child's design, so it does not degrade as the network grows.
+
+\input{tables/simstudy_identified}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{identifiability_by_family}
+\caption{Share of true couplings identified, by log length, parent activity and graph family. Error bars: $\pm1.96$ Monte Carlo SE across replications.}
+\label{fig:ident}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.85\linewidth]{by_network_size}
+\caption{Share identified and RMSE by network size, pooled over log lengths and activity levels.}
+\label{fig:size}
+\end{figure}
+
+\subsection{How accurate are identified estimates?}
+\label{sec:res_acc}
+
+Being identifiable is not the same as being well estimated. Table~\ref{tab:simstudy_information} sorts identified true-edge estimates by the number of child events observed while that parent was active. Most estimates rest on fewer than ten such events, and their errors are large and positively biased; with 30 or more events the RMSE falls to 0.20 and coverage is 0.94. The upward bias at low information is partly selection: a design is only fitted when it contains events.
+
+\input{tables/simstudy_information}
+
+Figure~\ref{fig:acc} separates designs where the MLE exists from those where Firth's estimator was used because it does not. At high activity, plain-MLE estimates approach the nominal coverage as logs lengthen (0.89, 0.92, 0.95 at 500, 2{,}000, 8{,}000 days) with bias falling to 0.04, while Firth estimates under separation are more biased and under-cover (0.87--0.92). By family, at high activity and 8{,}000 days, plain-MLE coverage is 0.943--0.950 and RMSE 0.52--0.58; power to detect a true coupling is only 0.41--0.46, because the true effects (0.3--1.0) are modest relative to the information available when parents trigger only from the failed state. Across all identified true-edge estimates, 68\% came from designs where the MLE does not exist; separation is the norm, not the exception, in sparse event logs.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{accuracy_mle_vs_firth}
+\caption{High activity: bias, RMSE and Wald coverage of identified true-edge estimates by log length, for designs where the MLE exists (blue) and where Firth's estimator was used (red).}
+\label{fig:acc}
+\end{figure}
+
+\subsection{False positives}
+\label{sec:res_fpr}
+
+Table~\ref{tab:simstudy_fpr} and Figure~\ref{fig:fpr} give the rate at which a null candidate parent is declared significant. The nominal rate is 5\%; for random nulls the observed rate is 15--35\% with 500-day logs and stays above 10\% at medium and low activity even with 8{,}000-day logs. Only with high activity and long logs does it approach nominal (6.6\% random, 7.0\% hard). Splitting by estimator shows that both contribute: for random nulls at high activity and 2{,}000 days the FPR is 9.7\% for plain-MLE fits and 11.2\% for Firth fits; at 8{,}000 days, 5.8\% and 8.0\%. Wald tests based on few events are anti-conservative, and Firth's penalized standard errors under separation are more so.
+
+\input{tables/simstudy_fpr}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.85\linewidth]{false_positives}
+\caption{False-positive rate on random and hard null candidates. Dashed: nominal 5\%.}
+\label{fig:fpr}
+\end{figure}
+
+The null sweep (Figure~\ref{fig:nulls}) varies how many candidates are null and how many of those are hard. Neither changes the FPR systematically: at medium activity it ranges over 7--34\% across cells with 1{,}000-day logs and 7--25\% with 8{,}000-day logs, with no consistent trend in either factor and replication noise of similar size. The amount of information, not the composition of the candidate set, drives false discoveries. Hard nulls are not detectably worse than random ones at these settings.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{nulls_sweep}
+\caption{Null sweep (medium activity, $n=50$): false-positive rate by share of null candidates, for random and hard nulls and two log lengths.}
+\label{fig:nulls}
+\end{figure}
+
+\subsection{What ignoring the enriched state costs}
+\label{sec:res_ablation}
+
+The sweeps above use current-state coupling. To show what the enrichment buys, we generate data in which it matters and fit both a current-state (CTBN-equivalent) model and an enriched model that stratifies by the relevant memory coordinate.
+
+\emph{Axis 1 (parent's previous state).} A parent can fail suddenly (healthy $\to$ failed) or gradually (degraded $\to$ failed); the true coupling is $\theta=2.5$ after sudden and $0.3$ after gradual failure (60 replications of 20{,}000 days). \emph{Axis 2 (child's state at the parent's event).} The coupling is $0.5$ if the child was working when the parent failed and $3.0$ if it was already degraded (120 replications).
+
+\begin{table}[H]
+\centering
+\caption{Enriched vs.\ current-state fits when the coupling is event-triggered (estimate $\pm$ SE).}
+\label{tab:ablation}
+\begin{tabular}{@{}llrrr@{}}
+\toprule
+axis & regime & true $\theta$ & enriched fit & current-state fit \\
+\midrule
+1 & sudden parent failure & 2.50 & $2.516\pm0.013$ & \multirow{2}{*}{$1.834\pm0.008$} \\
+1 & gradual parent failure & 0.30 & $0.273\pm0.023$ & \\
+\midrule
+2 & child working at parent's failure & 0.50 & $0.460\pm0.045$ & \multirow{2}{*}{$2.596\pm0.013$} \\
+2 & child degraded at parent's failure & 3.00 & $3.030\pm0.022$ & \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The enriched fits recover each regime within 1.4 standard errors. The current-state fit returns a single value between the two regimes with a small standard error, so it is confidently wrong for both: 81 and 187 standard errors away on axis 1. Its standard error shrinks with more data while its bias does not, which is the signature of misspecification rather than noise.
+
+%% =============================================================
+\section{Discussion}
+\label{sec:discussion}
+
+\paragraph{What the study shows.} The simulator is exact and cheap: it matches exact solutions where they exist and handles 150-component networks in seconds. The binding constraint is information. Whether a coupling is identifiable depends on how long the log is and how often parents enter their trigger states, much more than on the shape or size of the graph. Even when identified, most couplings in sparse logs rest on a handful of events, are biased upward, and are tested with Wald statistics that reject null couplings up to seven times more often than the nominal 5\%. Long, active logs restore nominal behaviour.
+
+\paragraph{Practical guidance.} (i) Check identifiability (rank) and existence (the linear program) before reporting an estimate; separation is common, and a single empty configuration is not separation. (ii) Report the number of informative events behind each estimate. (iii) Do not use Wald $p$-values alone to select edges in sparse data; Section~\ref{sec:limits} lists alternatives. (iv) When parent transition type or the child's state at the event plausibly matters, fit the enriched model: the current-state fit can be precisely wrong.
+
+\subsection{Limitations and open items}
+\label{sec:limits}
+\begin{itemize}[leftmargin=*]
+\item The exactness checks compare \emph{stationary} distributions. A check of transient state probabilities against $\exp(t\tilde Q)$, and of a model with time-varying rates, should be added.
+\item The sweeps use current-state coupling; pathway effects are covered only by the targeted ablation. The suite can generate pathway effects (\texttt{pathway\_delta}) but does not yet fit the enriched model.
+\item Five replications per cell keep some Monte Carlo errors large (notably the null sweep and the low-activity, 500-day cells).
+\item The Firth fits use a fixed limit of 200 iterations; 157 of 150{,}337 reached it and were excluded. Refitting seven of them with up to 20{,}000 iterations moved the estimates by at most 0.022, so the stopping rule, not the estimator, is the limiting factor.
+\item Edge selection with controlled false discoveries (likelihood-ratio tests with multiplicity control, penalized fits, or a parametric bootstrap) is not addressed here.
+\item All data are synthetic. Unit-to-unit heterogeneity in baseline rates and shared external conditions (e.g.\ weather), both of which inflate apparent coupling, are left to companion work.
+\end{itemize}
+
+%% =============================================================
+\section{Conclusion}
+\label{sec:conclusion}
+The GS-CTMC gives an exact, scalable way to simulate cascading failures with event-triggered memory, and its coupling parameters are estimated by per-transition Poisson regressions that are exactly joint maximum likelihood. A simulation study across graph families, sizes, log lengths and activity levels shows where those estimates can be trusted: in long logs with active parents. Outside that region, identifiability fails, estimates rest on few events, and standard tests over-detect coupling. The simulation suite used here is driven by plain configuration files, so the same questions can be asked for any network design before real data are analysed.
+
+%% =============================================================
+\section*{Software and reproducibility}
+All code used in this study, the \texttt{ctmc\_network} Python package and the scripts listed in Appendix~\ref{app:repro}, is available at \url{https://github.com/Shadowknight9284/gs-ctmc-simulation-study}. Appendix~\ref{app:repro} lists the script that produces every number and figure. The model, simulator and estimators are also released as the open-source Python library \texttt{ectbn} (version 0.1.0, \url{https://github.com/Shadowknight9284/ectbn}, \href{https://doi.org/10.5281/zenodo.24706835}{doi:10.5281/zenodo.24706835}).
+
+\section*{Acknowledgments}
+The author thanks Prof.\ Michael LuValle (Department of Statistics, Rutgers University) for supervising this work.
+
+\bibliographystyle{plainnat}
+\bibliography{references,simulation_study_refs}
+
+\appendix
+\section{Reproducibility map}
+\label{app:repro}
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}p{0.36\linewidth}p{0.58\linewidth}@{}}
+\toprule
+result & command \\
+\midrule
+Tables~\ref{tab:simstudy_identified}--\ref{tab:simstudy_fpr}, Figures~\ref{fig:runtime}--\ref{fig:nulls} &
+\texttt{python -m ctmc\_network.experiments.suite run sweeps/sim\_study\_structure.yaml --out output/suite/sim\_study\_structure}; same for \texttt{sim\_study\_nulls.yaml}; then \texttt{python paper/scripts/sim\_study\_results.py} \\
+Table~\ref{tab:exact_small} & \texttt{python simulation\_studies/run\_study\_exact.py} \\
+Table~\ref{tab:five} & \texttt{python paper/scripts/five\_component\_check.py} \\
+Section~\ref{sec:res_scaling} (150 components) & \texttt{python simulation\_studies/run\_study\_large\_network.py --T\_max 10000 --output\_dir output/large\_network\_v2/runB\_realistic} (and the sparse run with \texttt{--trigger failed --repair 0.3 1.0 --partial 0.05 0.2}) \\
+Table~\ref{tab:ablation} & \texttt{python simulation\_studies/run\_study\_ctbn\_ablation.py}; \texttt{run\_study\_ctbn\_ablation\_axis2.py} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Configuring a sweep}
+\label{app:yaml}
+A sweep is a YAML file with fixed settings (\texttt{base}), a grid of varied settings (\texttt{grid}) and a number of replications. The structure sweep of this paper is:
+\begin{verbatim}
+base:
+  min_states: 3
+  max_states: 5
+  max_in: 6
+  max_out: 6
+  theta_low: 0.3
+  theta_high: 1.0
+  null_edge_frac: 0.3
+  hard_null_share: 0.5
+  base_seed: 2026
+grid:
+  family: [random_dag, layered, hub, chain, sibling]
+  n_components: [25, 50, 100, 150]
+  T_max: [500, 2000, 8000]
+  activity: [low, medium, high]
+reps: 5
+\end{verbatim}
+It is run with \texttt{python -m ctmc\_network.experiments.suite run <file> --out <dir> --workers 8}, which writes one result per run (so an interrupted sweep resumes where it stopped) and a self-contained \texttt{report.html}. Any field can be moved between \texttt{base} and \texttt{grid}; \texttt{sweeps/demo.yaml} runs in seconds.
+
+\end{document}

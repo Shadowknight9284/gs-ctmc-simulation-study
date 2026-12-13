@@ -1,0 +1,62 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ctmc-network"
+dynamic = ["version"]
+description = "Graph-structured continuous-time Markov chain simulator for coupled cascade-failure analysis in interdependent networks"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [
+    {name = "Pranav Tikkawar"},
+]
+requires-python = ">=3.10"
+keywords = ["ctmc", "markov-chain", "reliability", "cascading-failure", "simulation", "gillespie"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Science/Research",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Scientific/Engineering",
+    "Topic :: Scientific/Engineering :: Mathematics",
+]
+dependencies = [
+    "numpy>=1.26",
+    "scipy>=1.12",
+    "pandas>=2.2",
+    "matplotlib>=3.8",
+    "networkx>=3.2",
+    "statsmodels>=0.14",
+]
+
+[project.urls]
+Homepage = "https://github.com/Shadowknight9284/gs-ctmc-simulation-study"
+Repository = "https://github.com/Shadowknight9284/gs-ctmc-simulation-study"
+Issues = "https://github.com/Shadowknight9284/gs-ctmc-simulation-study/issues"
+
+[project.optional-dependencies]
+# Simulation suite (python -m ctmc_network.experiments.suite): sweep files are YAML.
+suite = [
+    "pyyaml>=6.0",
+]
+dev = [
+    "pytest>=8.0",
+    "pytest-cov>=4.1",
+    "black>=24.0",
+    "ruff>=0.3",
+    "jupyter>=1.0",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.dynamic]
+version = {attr = "ctmc_network.__version__"}
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-v --tb=short"
